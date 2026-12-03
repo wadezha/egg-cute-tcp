@@ -30,11 +30,12 @@ export declare class TcpSession {
   readonly destroyed: boolean;
   readonly sessionId: number;
   sessionKey?: string;
+  readonly protocol: string;
   readonly clientIp: string;
-  readonly clientPort: number | null;
-  readonly connectTime: string | null;
+  readonly clientPort: number;
+  readonly connectTime: string;
   readonly registerTime: string | null;
-  channel: TcpChannel | null;
+  channel: TcpChannel;
   toString(): string;
 }
 
@@ -50,6 +51,7 @@ export declare class TcpSessionHub {
   getKeys(): Array<string>;
   kickout(sessionKey: string): Promise<boolean>;
   send(sessionKey: string, message: any): Promise<boolean>;
+  publish(session: TcpSession, data: any, options?: { routingKey?: string }): Promise<void>;
   getPeerCertificate(sessionId: number): PeerCertificate | null;
 }
 
@@ -87,6 +89,7 @@ interface EggClientConfig {
   pubSubClient: string;
   eventSend: string;
   eventKickout: string;
+  publishChannel?: string;
   client?: ClientConfig;
   clients?: Record<string, ClientConfig>;
 }

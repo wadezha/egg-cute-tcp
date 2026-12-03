@@ -1,7 +1,6 @@
 'use strict';
 
 const assert = require('assert');
-
 const tcp = require('./lib/tcp');
 const PubSubRedis = require('./lib/pubsub/redis');
 const PubSubRabbit = require('./lib/pubsub/rabbit');
@@ -15,6 +14,7 @@ module.exports = app => {
     const clients = config.client ? [config.client] : Object.values(config.clients || {});
     const sessionKeys = clients.flatMap(c => [c.sessionKeyCacheKey, c.sessionIdCacheKey]);
     assert(sessionKeys.every(Boolean) && new Set(sessionKeys).size === sessionKeys.length, '[egg-cute-tcp] sessionKeyCacheKey / sessionIdCacheKey are required and must be unique across clients');
+    assert(!config.publishChannel || config.publishChannel !== config.pubSubChannel, '[egg-cute-tcp] publishChannel must differ from pubSubChannel');
 
     tcp(app);
     assert(['redis', 'rabbit'].includes(config.pubSubType), `[egg-cute-tcp] pubSubType must be 'redis' or 'rabbit'`);
