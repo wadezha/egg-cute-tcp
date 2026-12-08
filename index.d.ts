@@ -73,6 +73,7 @@ interface ClientConfig {
   sessionRedisClient: string;
   sessionKeyCacheKey: string;
   sessionIdCacheKey: string;
+  publishChannel?: string;
 
   parserPath: string;
   chainPath: string;
@@ -89,7 +90,6 @@ interface EggClientConfig {
   pubSubClient: string;
   eventSend: string;
   eventKickout: string;
-  publishChannel?: string;
   client?: ClientConfig;
   clients?: Record<string, ClientConfig>;
 }

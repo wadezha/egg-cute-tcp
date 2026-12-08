@@ -51,7 +51,6 @@ exports.tcp = {
   pubSubChannel: 'cute-tcp:pub_sub',
   eventSend: 'client.send',
   eventKickout: 'client.kickout',
-  publishChannel: '',
   client: {
     port: 1883,
     protocol: 'ect',
@@ -60,6 +59,7 @@ exports.tcp = {
     keepAlive: 60 * 1000,
     sessionKeyCacheKey: 'tcp:{ect}:session:key',
     sessionIdCacheKey: 'tcp:{ect}:session:id',
+    publishChannel: '', // 填写频道名即可启用 sessionHub.publish()，见“推送给下游系统”
     chainPath: 'app/tcp/chain',
     parserPath: 'app/tcp/parser',
     inChain: ['auth', 'dispatcher'],
@@ -131,7 +131,7 @@ const ok = await app.tcp.sessionHub.send(imei, { cmd: 'reboot' });
 
 ### 4. 把处理结果推送给下游系统（可选）
 
-配置全局的 `publishChannel`，并在处理器里调用 `sessionHub.publish()`，详见[推送给下游系统](#推送给下游系统)。
+在 client 里配置 `publishChannel`，并在处理器里调用 `sessionHub.publish()`，详见[推送给下游系统](#推送给下游系统)。
 
 ## 多个 TCP 服务
 
@@ -145,7 +145,6 @@ exports.tcp = {
   pubSubChannel: 'cute-tcp:pub_sub',
   eventSend: 'client.send',
   eventKickout: 'client.kickout',
-  publishChannel: '',
   clients: {
     bsj: {
       port: 1882,
@@ -155,6 +154,7 @@ exports.tcp = {
       sessionRedisClient: '',
       sessionKeyCacheKey: 'tcp:{bsj}:session:key',
       sessionIdCacheKey: 'tcp:{bsj}:session:id',
+      publishChannel: 'cute-tcp:uplink', // 多个客户端可以共用同一个频道，下游通过消息里的 protocol 字段区分
       parserPath: '',
       chainPath: '',
       inChain: [],
@@ -168,6 +168,7 @@ exports.tcp = {
       sessionRedisClient: '',
       sessionKeyCacheKey: 'tcp:{swd}:session:key',
       sessionIdCacheKey: 'tcp:{swd}:session:id',
+      publishChannel: 'cute-tcp:uplink',
       parserPath: '',
       chainPath: '',
       inChain: [],
@@ -200,7 +201,6 @@ await swd.sessionHub.send(imei, message);
 | `pubSubClient` | `''` | 多实例 `egg-redis` / `egg-rabbitmq` 配置下的实例名，即 `app.redis.get('r1')` 中的 `'r1'`。只有单实例时留空。 |
 | `eventSend` | `'client.send'` | 发布/订阅消息中表示“向设备发送数据”的 `type`。 |
 | `eventKickout` | `'client.kickout'` | 发布/订阅消息中表示“踢设备下线”的 `type`。 |
-| `publishChannel` | `''` | [`sessionHub.publish()`](#sessionhubpublishsession-data-options) 的推送目标：Redis 频道名，或 RabbitMQ topic exchange 的名称。留空表示不启用。不能与 `pubSubChannel` 相同，否则应用无法启动。 |
 | `client` | – | 单个 TCP 服务。 |
 | `clients` | – | 多个 TCP 服务，以名称为 key。 |
 
@@ -218,6 +218,7 @@ await swd.sessionHub.send(imei, message);
 | `sessionRedisClient` | `''` | 存放会话的 `egg-redis` 实例名，即 `app.redis.get('r1')` 中的 `'r1'`。留空使用默认实例。 |
 | `sessionKeyCacheKey` | `'tcp:{ect}:session:key'` | `sessionKey → sessionId` 映射的 Redis key 前缀，必填，各客户端之间必须唯一。 |
 | `sessionIdCacheKey` | `'tcp:{ect}:session:id'` | `sessionId → session` 映射的 Redis key 前缀，必填，各客户端之间必须唯一。 |
+| `publishChannel` | `''` | [`sessionHub.publish()`](#sessionhubpublishsession-data-options) 的推送目标：Redis 频道名，或 RabbitMQ topic exchange 的名称。留空表示该客户端不启用。不能与 `pubSubChannel` 相同，否则应用无法启动。多个客户端可以共用同一个值，消费方通过消息里的 `protocol` 字段区分。 |
 | `parserPath` | `''` | 解析器类所在目录，相对于应用根目录。 |
 | `chainPath` | `''` | 处理器类所在目录，相对于应用根目录。 |
 | `inChain` | `[]` | 入站链处理器名称，按数组顺序执行。 |
@@ -328,20 +329,23 @@ async handle(session, message, sessionHub)
 
 ### 配置
 
-设置全局的 `publishChannel`：
+在每个需要向下游推送数据的客户端上设置 `publishChannel`（写在 `client` 里，或 `clients` 的每个条目里）：
 
 ```js
 exports.tcp = {
   pubSubType: 'redis',               // 或 'rabbit'
   pubSubChannel: 'cute-tcp:pub_sub', // worker 之间的控制消息
-  publishChannel: 'cute-tcp:uplink', // 给下游系统的数据
-  // ...
+  client: {
+    // ...
+    publishChannel: 'cute-tcp:uplink', // 给下游系统的数据
+  },
 };
 ```
 
 - 它是 Redis 频道名，或 RabbitMQ **topic** exchange 的名称。
-- 必须与 `pubSubChannel` 不同，否则应用无法启动。
-- 留空（默认）表示不启用：`publish()` 会抛出错误。
+- 它按客户端配置。多个客户端可以共用同一个值（消费方通过消息里的 `protocol` 字段区分），也可以各用各的。
+- 每个客户端的值都必须与 `pubSubChannel` 不同，否则应用无法启动。
+- 留空（默认）表示该客户端不启用：`publish()` 会抛出错误。
 - 本插件的 worker 不会订阅它，订阅的是你的下游服务。
 
 ### `sessionHub.publish(session, data, options)`

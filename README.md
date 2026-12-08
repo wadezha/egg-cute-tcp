@@ -51,7 +51,6 @@ exports.tcp = {
   pubSubChannel: 'cute-tcp:pub_sub',
   eventSend: 'client.send',
   eventKickout: 'client.kickout',
-  publishChannel: '',
   client: {
     port: 1883,
     protocol: 'ect',
@@ -60,6 +59,7 @@ exports.tcp = {
     keepAlive: 60 * 1000,
     sessionKeyCacheKey: 'tcp:{ect}:session:key',
     sessionIdCacheKey: 'tcp:{ect}:session:id',
+    publishChannel: '', // set a channel name to enable sessionHub.publish(), see "Publishing to downstream systems"
     chainPath: 'app/tcp/chain',
     parserPath: 'app/tcp/parser',
     inChain: ['auth', 'dispatcher'],
@@ -131,7 +131,7 @@ const ok = await app.tcp.sessionHub.send(imei, { cmd: 'reboot' });
 
 ### 4. Hand the processed data to downstream systems (optional)
 
-Set a global `publishChannel` and call `sessionHub.publish()` from a handler, see [Publishing to downstream systems](#publishing-to-downstream-systems).
+Set `publishChannel` on the client and call `sessionHub.publish()` from a handler, see [Publishing to downstream systems](#publishing-to-downstream-systems).
 
 ## Multiple TCP servers
 
@@ -145,7 +145,6 @@ exports.tcp = {
   pubSubChannel: 'cute-tcp:pub_sub',
   eventSend: 'client.send',
   eventKickout: 'client.kickout',
-  publishChannel: '',
   clients: {
     bsj: {
       port: 1882,
@@ -155,6 +154,7 @@ exports.tcp = {
       sessionRedisClient: '',
       sessionKeyCacheKey: 'tcp:{bsj}:session:key',
       sessionIdCacheKey: 'tcp:{bsj}:session:id',
+      publishChannel: 'cute-tcp:uplink', // clients may share one channel, downstream tells them apart by the payload's protocol field
       parserPath: '',
       chainPath: '',
       inChain: [],
@@ -168,6 +168,7 @@ exports.tcp = {
       sessionRedisClient: '',
       sessionKeyCacheKey: 'tcp:{swd}:session:key',
       sessionIdCacheKey: 'tcp:{swd}:session:id',
+      publishChannel: 'cute-tcp:uplink',
       parserPath: '',
       chainPath: '',
       inChain: [],
@@ -200,7 +201,6 @@ await swd.sessionHub.send(imei, message);
 | `pubSubClient` | `''` | Name of a client in a multi-instance `egg-redis` / `egg-rabbitmq` setup, i.e. `app.redis.get('r1')` → `'r1'`. Leave empty when you use a single instance. |
 | `eventSend` | `'client.send'` | `type` of the Pub/Sub message that sends data to a device. |
 | `eventKickout` | `'client.kickout'` | `type` of the Pub/Sub message that kicks a device offline. |
-| `publishChannel` | `''` | Target of [`sessionHub.publish()`](#sessionhubpublishsession-data-options): a Redis channel name, or a RabbitMQ topic exchange name. Empty disables it. Must differ from `pubSubChannel`, otherwise the app refuses to start. |
 | `client` | – | A single TCP server. |
 | `clients` | – | Several TCP servers, keyed by name. |
 
@@ -218,6 +218,7 @@ The plugin does not ship defaults for `client` / `clients`: write them in your o
 | `sessionRedisClient` | `''` | Name of the `egg-redis` client that stores sessions, i.e. `app.redis.get('r1')` → `'r1'`. Leave empty for the default client. |
 | `sessionKeyCacheKey` | `'tcp:{ect}:session:key'` | Redis key prefix for the map `sessionKey → sessionId`. Required, must be unique across clients. |
 | `sessionIdCacheKey` | `'tcp:{ect}:session:id'` | Redis key prefix for the map `sessionId → session`. Required, must be unique across clients. |
+| `publishChannel` | `''` | Target of [`sessionHub.publish()`](#sessionhubpublishsession-data-options): a Redis channel name, or a RabbitMQ topic exchange name. Empty disables it for this client. Must differ from `pubSubChannel`, otherwise the app refuses to start. Several clients may share one value, consumers tell them apart by the `protocol` field of the payload. |
 | `parserPath` | `''` | Directory of parser classes, relative to the app base directory. |
 | `chainPath` | `''` | Directory of handler classes, relative to the app base directory. |
 | `inChain` | `[]` | Names of the in-chain handlers, executed in array order. |
@@ -328,20 +329,23 @@ Besides answering the device, a handler often has to hand the processed data to 
 
 ### Configuration
 
-Set a global `publishChannel`:
+Set `publishChannel` on every client that should push data downstream (inside `client`, or inside each entry of `clients`):
 
 ```js
 exports.tcp = {
   pubSubType: 'redis',               // or 'rabbit'
   pubSubChannel: 'cute-tcp:pub_sub', // control messages between workers
-  publishChannel: 'cute-tcp:uplink', // data for downstream systems
-  // ...
+  client: {
+    // ...
+    publishChannel: 'cute-tcp:uplink', // data for downstream systems
+  },
 };
 ```
 
 - It is a Redis channel name, or the name of a RabbitMQ **topic** exchange.
-- It must differ from `pubSubChannel`; the app refuses to start otherwise.
-- Empty (the default) disables the feature: `publish()` rejects with an error.
+- It is configured per client. Several clients may share one value (consumers tell them apart by the `protocol` field of the payload) or use different ones.
+- It must differ from `pubSubChannel`, for every client; the app refuses to start otherwise.
+- Empty (the default) disables the feature for that client: `publish()` rejects with an error.
 - The workers of this plugin never subscribe to it. Your downstream services do.
 
 ### `sessionHub.publish(session, data, options)`
